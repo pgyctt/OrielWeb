@@ -1,0 +1,13 @@
+<Project>
+
+  <!-- 基准项目单目标 net10.0（理由同 samples/Directory.Build.props）：
+     基准的结论绑定在具体运行时上，多目标会让 BenchmarkDotNet 每个用例多跑一轮，
+     而 README 的性能基线只声明 .NET 10 一份数据。 -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)..'))" />
+
+  <PropertyGroup>
+    <TargetFrameworks></TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+</Project>

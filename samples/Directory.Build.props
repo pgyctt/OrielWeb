@@ -1,0 +1,21 @@
+<Project>
+
+  <!-- 示例项目一律**单目标 net10.0**，与库本身的多目标（net8.0;net10.0）区分开。
+
+     为什么不在示例上跑多目标：
+     1. 示例的价值是"能发布、能跑"。Native AOT 发布一次只针对一个 TFM，多目标会让
+        `dotnet publish -r <rid>` 必须额外带 `-f`，而 tools/*.ps1、ci.yml、release.yml
+        里的产物路径断言（bin/Release/net10.0/<rid>/publish/…）也要跟着分叉——收益为零。
+     2. 示例不是被消费的包，net8 的兼容性由 tests/OrielWeb.Tests 的多目标测试保证。
+
+     必须显式清空 <TargetFrameworks>：根 Directory.Build.props 把它设成了两个 TFM，
+     而它与这里的单数 <TargetFramework> 共存时是**单数优先**——看起来只有一个目标，
+     实际依赖一条隐式规则。清空之后语义才明确。 -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)..'))" />
+
+  <PropertyGroup>
+    <TargetFrameworks></TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+</Project>

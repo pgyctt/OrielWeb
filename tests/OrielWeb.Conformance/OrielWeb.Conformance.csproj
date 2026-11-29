@@ -1,6 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <!-- 单目标 net10.0：本库只随示例一起被 AOT 发布（产物路径 bin/Release/net10.0/<rid>/publish/
+         被 ci.yml 与 tools/verify-*.ps1 断言），多目标会让那条路径分叉，而 net8 的兼容性
+         由 tests/OrielWeb.Tests 的多目标运行覆盖，不需要这里再编一份。
+         清空 <TargetFrameworks> 的理由同 samples/Directory.Build.props：避免单数/复数并存的隐式优先级。 -->
+    <TargetFrameworks></TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <!-- 类库而不是可执行程序：CI 的三条 verify 脚本各自 publish 一次、用**同一个二进制**
          跑完 selftest / shell / smoke 三个阶段。做成第二个 exe 会让每个平台多一次 AOT 发布，
          还要再打一个 .app bundle 并各自 codesign——成本翻倍，而收益只是"能单独启动"。

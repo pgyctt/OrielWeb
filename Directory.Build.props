@@ -1,21 +1,41 @@
 <Project>
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <!-- 多目标：net8.0 供仍停留在 LTS 的消费方引用，net10.0 是主目标。
+         NuGet 打包时两个 TFM 各产一个 lib/<tfm>/ 目录，消费方按自己的 TFM 自动挑选。
+
+         注意：**不要**在这里同时保留 <TargetFramework>（单数）。两者共存时单数优先，
+         多目标会被静默跳过——只有 net10.0 一份产物，而构建仍然报成功。
+         示例与基准项目在各自的 Directory.Build.props 里收敛回单目标 net10.0。 -->
+    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
-    <Version>0.6.3</Version>
+    <Version>0.7.0</Version>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <Authors>OrielWeb Contributors</Authors>
-    <!-- Native AOT / 裁剪全局约束：任何反射/动态行为在编译期即报错 -->
-    <IsAotCompatible Condition="'$(TargetFramework)' == 'net10.0'">true</IsAotCompatible>
-    <IsTrimmable Condition="'$(TargetFramework)' == 'net10.0'">true</IsTrimmable>
-    <EnableTrimAnalyzer Condition="'$(TargetFramework)' == 'net10.0'">true</EnableTrimAnalyzer>
-    <EnableAotAnalyzer Condition="'$(TargetFramework)' == 'net10.0'">true</EnableAotAnalyzer>
-    <EnableSingleFileAnalyzer Condition="'$(TargetFramework)' == 'net10.0'">true</EnableSingleFileAnalyzer>
+    <!-- Native AOT / 裁剪全局约束：任何反射/动态行为在编译期即报错。
+
+         **默认只对 net10.0 开启**，这是被实测逼出来的取舍，不是遗忘：
+         net8.0 同样支持 Native AOT，但它引入的 ILLink 分析器是 8.0.x，与 net10.0 的 10.0.x
+         同时进入共享编译服务器时会让 csc 崩溃（SDK 10.0.404 实测，退出码 268435466，
+         只在**并行全量**构建时触发；`-m:1` 与 `-p:UseSharedCompilation=false` 都能绕过）。
+         为了不让每次 `dotnet build` 都随机红，net8 的这组开关默认关闭。
+
+         net8 的 AOT 兼容性由两条保证：库是同一份源码（src/ 下 `#if` 计数为 0），
+         且已用下面的开关单独验证过零警告。需要复核时执行：
+           dotnet build src/OrielWeb -c Release -p:OrielNet8AotAnalyzers=true -p:UseSharedCompilation=false -->
+    <_OrielAnalyzeForAot>false</_OrielAnalyzeForAot>
+    <_OrielAnalyzeForAot Condition="'$(TargetFramework)' == 'net10.0'">true</_OrielAnalyzeForAot>
+    <_OrielAnalyzeForAot Condition="'$(TargetFramework)' == 'net8.0' and '$(OrielNet8AotAnalyzers)' == 'true'">true</_OrielAnalyzeForAot>
+
+    <IsAotCompatible Condition="'$(_OrielAnalyzeForAot)' == 'true'">true</IsAotCompatible>
+    <IsTrimmable Condition="'$(_OrielAnalyzeForAot)' == 'true'">true</IsTrimmable>
+    <EnableTrimAnalyzer Condition="'$(_OrielAnalyzeForAot)' == 'true'">true</EnableTrimAnalyzer>
+    <EnableAotAnalyzer Condition="'$(_OrielAnalyzeForAot)' == 'true'">true</EnableAotAnalyzer>
+    <EnableSingleFileAnalyzer Condition="'$(_OrielAnalyzeForAot)' == 'true'">true</EnableSingleFileAnalyzer>
   </PropertyGroup>
 
 </Project>

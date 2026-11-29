@@ -1,6 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
+    <!-- 显式清空根 Directory.Build.props 的多目标设置：生成器必须固定 netstandard2.0
+         （Roslyn 分析器由宿主的编译器加载，跨所有 TFM 共用一份 DLL）。 -->
+    <TargetFrameworks></TargetFrameworks>
     <TargetFramework>netstandard2.0</TargetFramework>
     <LangVersion>latest</LangVersion>
     <Nullable>disable</Nullable>

@@ -1,6 +1,6 @@
 name: Setup .NET + NuGet cache
 description: >-
-  CI 各 job 共用的两步：缓存 ~/.nuget/packages、安装 .NET 10 SDK。
+  CI 各 job 共用的两步：缓存 ~/.nuget/packages、安装 .NET SDK（10.0.x 构建 + 8.0.x 跑 net8 测试）。
   抽成 composite 是因为原先 7 个 job 各复制一份 13 行样板——改缓存键或 SDK 版本要改 7 遍，
   而漏改一处不会报错，只会让那个 job 每次都全量 restore（慢，但绿）。
 
@@ -9,9 +9,17 @@ description: >-
 
 inputs:
   dotnet-version:
-    description: 要安装的 .NET SDK 版本。
+    description: 要安装的 .NET SDK 版本（可多行，每行一个）。
     required: false
-    default: '10.0.x'
+    # 两个版本是必需的，不是冗余：
+    #   * 10.0.x —— 构建本仓库（global.json 钉住 10.0.404+）；
+    #   * 8.0.x  —— tests/OrielWeb.Tests 是多目标（net8.0;net10.0），跑 net8 那一份
+    #               需要 .NET 8 **运行时**。runner 镜像通常自带 8.0，但镜像里装哪个补丁
+    #               不归我们控制，缺了的表现是测试阶段报 "You must install .NET"，
+    #               而错误现场离真实原因很远。显式装一份，代价约 10 秒（有缓存）。
+    default: |
+      8.0.x
+      10.0.x
 
 runs:
   using: composite

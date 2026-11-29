@@ -7,6 +7,50 @@
 - 版本号唯一来源是根 `Directory.Build.props` 的 `<Version>`；tag 形如 `vX.Y.Z` 与之一一对应，`release.yml` 会校验一致性。
 - **改版本的提交与打 tag 是同一次提交**（0.1.8 之后已是这个形态）。历史上 0.1.3–0.1.7 有发布/排障提交但没有对应 tag（0.1.5 被整体跳过），这些版本在仓库里已不可回溯—— NuGet 上仍可查，但源码状态只能靠提交区间近似还原。下表 0.1.3–0.1.7 的条目即按提交区间还原的近似记录。
 
+## 0.7.0 - 2026-11-29
+
+**本版是能力扩展**：新增 `net8.0` 目标框架，仍停留在 .NET 8 LTS 的项目可以直接引用。
+公开 API 无变化。
+
+### 新增
+
+- **`net8.0` 目标框架**。NuGet 包里现在同时有 `lib/net8.0/` 与 `lib/net10.0/`，
+  消费方按自己的 TFM 自动挑选；`net10.0` 仍是主目标（示例、基准、AOT 发布链都跑它）。
+
+  库代码**没有为 net8 写任何条件编译分支**（`src/` 下 `#if` 计数为 0）。
+  这不是巧合：库一直只用 .NET 8 就已存在的 BCL 面（P/Invoke / `LibraryImport`、
+  `JsonSerializerContext` 源生成、`SafeHandle`、`Span`），没有踩 `System.Threading.Lock`、
+  `Task.WhenEach` 这类 net9/net10 才有的 API。net8 构建是**同一份源码**的产物。
+
+- **net8.0 的 AOT / 裁剪分析器验证为零警告，但默认不常驻开启**。原因是一条工具链缺陷：
+  net8 引入的 ILLink 分析器（8.0.x）与 net10 的（10.0.x）同时进入共享编译服务器时会让
+  `csc` 崩溃（SDK 10.0.404 实测，退出码 268435466，**只在并行全量构建**时触发；`-m:1` 与
+  `-p:UseSharedCompilation=false` 都能绕过）。表现为 `dotnet build` 随机红，而错误信息只有
+  一句 MSB6006，排查成本很高。默认仍只对 net10.0 分析；需要逐 TFM 复核时执行：
+
+  ```
+  dotnet build src/OrielWeb -c Release -p:OrielNet8AotAnalyzers=true -p:UseSharedCompilation=false
+  ```
+
+### 测试
+
+- `tests/OrielWeb.Tests` 改为多目标：`dotnet test` 在两个 TFM 上各跑一遍。
+  当前 1716 条断言在 net8.0 与 net10.0 上全部通过——这是"同一份源码"的回归防线。
+- `tools/verify-package.ps1` 新增**场景 E：net8.0 消费**。它把消费工程的 TFM 改成 net8.0，
+  然后用 SHA256 比对输出目录里的 `OrielWeb.dll` 与 nupkg 里 `lib/net8.0/OrielWeb.dll`——
+  NuGet 若回退到 net10.0 资产（构建期完全静默，只在只装 .NET 8 运行时的机器上启动才炸），
+  这条断言会红。
+- 实测 net8.0 的 Native AOT 发布链路：临时 net8 工程 `dotnet publish -r win-x64` 零警告，
+  产物运行正常（加载 `OrielWeb 0.7.0.0`、可实例化 `OrielAppBuilder`）。
+
+### 工程
+
+- 示例（`samples/`）与基准（`benchmarks/`）保持**单目标 net10.0**：Native AOT 一次只发布一个 TFM，
+  多目标会让 `dotnet publish -r <rid>` 必须额外带 `-f`，而 CI 与 `tools/*.ps1` 里的产物路径断言
+  也要跟着分叉，收益为零。两者用各自的 `Directory.Build.props` 收敛回单目标。
+- CI 的 .NET 安装步骤同时装 `8.0.x`：跑 net8 测试需要 8.0 运行时，而 runner 镜像自带的版本
+  不归我们控制。
+
 ## 0.6.3 - 2026-11-27
 
 **本版是修复批次**：Windows 触摸屏上页面不能滚动的问题。

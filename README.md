@@ -39,7 +39,12 @@ dotnet add package OrielWeb
 
 ## 快速开始
 
-要求 **.NET 10 SDK 10.0.404 或更新**（本库只提供 `net10.0` 目标）。仓库根的 `global.json` 钉住这个下限：
+**引用本库**：包内同时提供 `net8.0` 与 `net10.0` 两个目标，消费方按自己的
+`<TargetFramework>` 自动挑选——`net8.0` 项目用 .NET 8 SDK 构建即可，不需要装 .NET 10 SDK。
+两个目标是同一份源码的产物，公开 API 完全一致。
+
+**构建本仓库自身**（含示例的 Native AOT 发布）要求 **.NET 10 SDK 10.0.404 或更新**：示例与基准
+收敛在 `net10.0` 单目标上，仓库根的 `global.json` 钉住这个下限：
 Native AOT 的 `Microsoft.DotNet.ILCompiler` 不是 csproj 里的显式包，而是 SDK 按
 `Microsoft.NETCoreSdk.BundledVersions.props` 的 `ILCompilerPackVersion` 自动注入的——
 SDK 10.0.401 注入 10.0.12，命中 GHSA-p3jp-9v83-76w9（CVE-2026-111497，Brotli 解码器越界写，High）；
@@ -49,7 +54,7 @@ SDK 10.0.401 注入 10.0.12，命中 GHSA-p3jp-9v83-76w9（CVE-2026-111497，Bro
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>             <!-- 不显示控制台窗口 -->
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>  <!-- 或 net8.0：包内两个目标，API 一致 -->
     <PublishAot>true</PublishAot>               <!-- 原生单文件发布 -->
     <ApplicationIcon>app.ico</ApplicationIcon>  <!-- Windows 的任务栏图标 -->
   </PropertyGroup>
@@ -454,7 +459,7 @@ Granular Access Token，写进**临时** `.npmrc`（`//registry.npmjs.org/:_auth
 
 | 平台 | 要求 |
 |---|---|
-| Windows | WebView2 运行时（Win10+ 常已预装；未装时库会引导，或由 `OnWebView2RuntimeMissing` 自定义提示）。开发/发布需要 .NET 10 SDK 10.0.404+（见「快速开始」的 `global.json` 说明）与 MSVC 工具链（AOT） |
+| Windows | WebView2 运行时（Win10+ 常已预装；未装时库会引导，或由 `OnWebView2RuntimeMissing` 自定义提示）。引用本库的 `net8.0` 项目用 .NET 8 SDK 即可；构建本仓库（示例 AOT 发布）需要 .NET 10 SDK 10.0.404+（见「快速开始」的 `global.json` 说明）与 MSVC 工具链（AOT） |
 | Linux | `libwebkit2gtk-4.1` **或** `4.0`（Ubuntu 22.04 / Debian 11 只有 4.0——宿主会自动回退，两者是同一套 C API）、`libgtk-3`；中文界面另需 CJK 字体（否则渲染成方框）。AOT 发布需要 `clang` 与 `zlib1g-dev` |
 | macOS | 系统 ≥ 11；产物必须打成 `.app` 才能运行（WKWebView 需要 bundle identifier）。`tools/make-macos-app.sh` 会做这件事，`vpk pack` 再消费它 |
 

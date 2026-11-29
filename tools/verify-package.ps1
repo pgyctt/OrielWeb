@@ -23,6 +23,9 @@
                           而猜错的表现是运行期白屏——与其静默，不如在构建期就拦下。
       场景 C 显式关闭   同一个工程加 -p:OrielWebEmbeddedAssets=false
                         → 一条 wwwroot 资源都不该有
+      场景 E net8.0 消费 同一个工程改成 <TargetFramework>net8.0</TargetFramework>
+                        → 资源名与场景 A 一致，且输出目录里的 OrielWeb.dll 与
+                          nupkg 的 lib/net8.0 资产**哈希相同**（证明没回退到 net10.0）
 
       另外断言消费方程序集带上了 targets 顺带注入的 AssemblyMetadata("OrielBuildConfiguration")——
       那是能力模型判定 Debug / Release 的第一条路径，而它同样只存在于包消费链上
@@ -32,7 +35,7 @@
     跳过 dotnet pack，直接用 dist/nuget 里现成的包（迭代调试用）。
 
 .PARAMETER Aot
-    额外跑一遍「NuGet 包消费 + 原生 AOT 发布」直测（场景 E）。
+    额外跑一遍「NuGet 包消费 + 原生 AOT 发布」直测（场景 F）。
 
     默认关闭：它要跑一次完整的 AOT 发布（拉 NativeAOT 运行时包 + 链接），
     比前四个场景加起来还慢；而它验证的风险（裁剪后嵌入资源还在不在）
@@ -120,7 +123,10 @@ function Invoke-SampleBuild {
     param(
         [string] $ProjectDir,
         [string] $Label,
-        [string[]] $ExtraArguments = @()
+        [string[]] $ExtraArguments = @(),
+        # 消费方工程的 TFM。库是双目标（net8.0;net10.0），场景 A–D 用主目标 net10.0，
+        # 场景 E 用 net8.0——产物的输出目录与 dll 路径都随它变。
+        [string] $TargetFramework = 'net10.0'
     )
 
     $buildLog = (& dotnet build $ProjectDir -c Release -v:n @ExtraArguments 2>&1 | Out-String)
@@ -129,7 +135,7 @@ function Invoke-SampleBuild {
         throw "$Label：构建失败（退出码 $LASTEXITCODE）。"
     }
 
-    $dll = Join-Path $ProjectDir 'bin/Release/net10.0/OrielMinimal.dll'
+    $dll = Join-Path $ProjectDir "bin/Release/$TargetFramework/OrielMinimal.dll"
     if (-not (Test-Path $dll)) {
         throw "$Label：没有产出 $dll。"
     }
@@ -388,10 +394,66 @@ try {
     Test-Assert (-not ($d.RawResources | Where-Object { $_ -like '*\*' })) `
         '非 ASCII 路径下资源名依然不含反斜杠'
 
-    # ── 场景 E：NuGet 包消费 + 原生 AOT 发布（可选）──────────────────
+    # ── 场景 E：net8.0 消费（多目标包的另一半）──────────────────────
+    #
+    # 包内同时有 lib/net8.0 与 lib/net10.0。场景 A–D 全部是 net10.0 消费，
+    # 所以"包里有 net8.0 资产、且消费方真的选中它"此前没有任何断言兜着——
+    # 而 NuGet 选错资产（回退到 net10.0、或根本没找到）在构建期完全静默：
+    # 应用照常编译，直到在只装了 .NET 8 运行时的机器上启动才炸。
+    #
+    # 这条场景把消费方工程的 TFM 改成 net8.0，然后用**哈希**证明它拿到的
+    # 是 nupkg 里 lib/net8.0 的那一份，而不是 net10.0。
+    Write-Host ''
+    Write-Host '--- 8. 场景 E：net8.0 消费 ---' -ForegroundColor Cyan
+    $net8Dir = Join-Path $temp 'net8'
+    New-SampleCopy -TargetDir $net8Dir
+
+    $net8Csproj = Join-Path $net8Dir 'OrielMinimal.csproj'
+    $net8Text = Get-Content $net8Csproj -Raw -Encoding utf8
+    $net8Text = $net8Text.Replace('<TargetFramework>net10.0</TargetFramework>', '<TargetFramework>net8.0</TargetFramework>')
+    if ($net8Text -notmatch '<TargetFramework>net8\.0</TargetFramework>') {
+        throw '场景 E：没能把样例的 TFM 改成 net8.0（样例 csproj 的写法变了？）'
+    }
+    Set-Content -Path $net8Csproj -NoNewline -Encoding utf8 -Value $net8Text
+
+    $net8 = Invoke-SampleBuild -ProjectDir $net8Dir -Label '场景 E' -TargetFramework 'net8.0'
+    Show-Resources -Names $net8.Resources
+
+    Test-Assert ($net8.Resources -contains 'OrielMinimal.wwwroot/app.min.js') `
+        'net8.0 消费方同样拿到显式分隔符资源名（包内 targets 与 TFM 无关）'
+    Test-Assert ($net8.BuildLog -match '已自动内嵌') `
+        'net8.0 消费时 targets 仍然生效（不是"构建过了但什么都没嵌"）'
+
+    # 哈希比对：把 nupkg 里的 lib/net8.0/OrielWeb.dll 解出来，与消费方输出目录里的那份比。
+    # 这比"文件存在"强得多——它同时排除了"回退到 net10.0 资产"这种静默错配。
+    $extracted = Join-Path $temp 'OrielWeb.lib-net8.dll'
+    $zip = [System.IO.Compression.ZipFile]::OpenRead($nupkg.FullName)
+    try {
+        $net8Entry = $zip.Entries | Where-Object { $_.FullName -eq 'lib/net8.0/OrielWeb.dll' }
+        Test-Assert ($null -ne $net8Entry) 'nupkg 里确实有 lib/net8.0/OrielWeb.dll'
+        if ($null -ne $net8Entry) {
+            [System.IO.Compression.ZipFileExtensions]::ExtractToFile($net8Entry, $extracted, $true)
+        }
+    }
+    finally {
+        $zip.Dispose()
+    }
+
+    $consumedDll = Join-Path $net8Dir 'bin/Release/net8.0/OrielWeb.dll'
+    if ((Test-Path $extracted) -and (Test-Path $consumedDll)) {
+        $expectedHash = (Get-FileHash $extracted -Algorithm SHA256).Hash
+        $actualHash = (Get-FileHash $consumedDll -Algorithm SHA256).Hash
+        Test-Assert ($expectedHash -eq $actualHash) `
+            'net8.0 消费方拿到的是 lib/net8.0 那份程序集（哈希与包内资产一致）'
+    }
+    else {
+        Test-Assert $false '场景 E：取不到包内 lib/net8.0 资产或消费方输出，无法比对哈希'
+    }
+
+    # ── 场景 F：NuGet 包消费 + 原生 AOT 发布（可选）──────────────────
     if ($Aot) {
         Write-Host ''
-        Write-Host '--- 8. 场景 E：NuGet 包消费 + 原生 AOT 发布 ---' -ForegroundColor Cyan
+        Write-Host '--- 9. 场景 F：NuGet 包消费 + 原生 AOT 发布 ---' -ForegroundColor Cyan
 
         # AOT 产物是**原生可执行文件**，不能再用 `dotnet <dll>` 起（场景 A 那条路）。
         # 所以这里要真的跑一次 publish，并对原生产物断言。
@@ -405,7 +467,7 @@ try {
         $aotLog = (& dotnet publish $sample -c Release -r $aotRid -o $aotDir 2>&1 | Out-String)
         if ($LASTEXITCODE -ne 0) {
             Write-Host $aotLog
-            throw "场景 E：AOT 发布失败（退出码 $LASTEXITCODE，RID $aotRid）。"
+            throw "场景 F：AOT 发布失败（退出码 $LASTEXITCODE，RID $aotRid）。"
         }
 
         $aotExe = Join-Path $aotDir $(if ($IsWindows) { 'OrielMinimal.exe' } else { 'OrielMinimal' })
@@ -427,7 +489,7 @@ try {
             & $aotExe --list-resources | Set-Content -Path $listFile -Encoding utf8
 
             if ($LASTEXITCODE -ne 0) {
-                throw "场景 E：AOT 产物运行失败（退出码 $LASTEXITCODE）。"
+                throw "场景 F：AOT 产物运行失败（退出码 $LASTEXITCODE）。"
             }
 
             $aotResources = @(ConvertTo-NormalizedNames `
